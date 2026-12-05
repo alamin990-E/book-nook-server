@@ -56,6 +56,13 @@ app.get("/books", async (req, res) => {
   res.send(result);
 });
 
+// get single book
+app.get('/books/:id', async(req, res) => {
+  const {id} = req.params
+  const result = await bookCollection.findOne({_id: new ObjectId(id)})
+  res.send(result)
+})
+
 // start server
 app.listen(PORT, () => {
   console.log(`server is runnig at ${PORT}`);
