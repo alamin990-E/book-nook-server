@@ -43,7 +43,16 @@ app.post("/books", async (req, res) => {
 
 // get all books
 app.get("/books", async (req, res) => {
-  const result = await bookCollection.find().toArray();
+  const limit = Number(req.query.limit);
+
+  let books = bookCollection.find().sort({ _id: -1 });
+
+  if (limit > 0) {
+    books = books.limit(limit);
+  }
+
+  const result = await books.toArray();
+
   res.send(result);
 });
 
