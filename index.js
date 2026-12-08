@@ -1,15 +1,14 @@
-import express from 'express'
-import { MongoClient, ObjectId } from 'mongodb';
-import cors from 'cors'
-import 'dotenv/config'
+import express from "express";
+import { MongoClient, ObjectId } from "mongodb";
+import cors from "cors";
+import "dotenv/config";
 
-const app = express()
-const PORT = 8000
+const app = express();
+const PORT = 8000;
 
 // middlewares
-app.use(cors())
-app.use(express.json())
-
+app.use(cors());
+app.use(express.json());
 
 const client = new MongoClient(process.env.MONGODB_URI);
 
@@ -25,45 +24,123 @@ export async function connectToMongoDB() {
 }
 
 // database & collection
-const mongoClient = await connectToMongoDB()
-const db = mongoClient.db("booknook")
-const bookCollection = db.collection("books")
+const mongoClient = await connectToMongoDB();
+const db = mongoClient.db("booknook");
+const bookCollection = db.collection("books");
+const borrowsCollection = db.collection("borrows");
 
 // test
-app.get('/', (req, res) => {
-  res.send({ message: `Server is running fine!` })
-})
+app.get("/", (req, res) => {
+  res.send({ message: `Server is running fine!` });
+});
 
-// add a new book
+// Add a new book
 app.post("/books", async (req, res) => {
   const data = req.body;
   const result = await bookCollection.insertOne(data);
   res.send(result);
 });
 
-// get all books
+//Get All books and New arraivel 6 books
 app.get("/books", async (req, res) => {
   const limit = Number(req.query.limit);
+  const shortedBooks = bookCollection.find().sort({ _id: -1 });
 
-  let books = bookCollection.find().sort({ _id: -1 });
+  const result =
+    limit
+      ? await shortedBooks.limit(limit).toArray()
+      : await shortedBooks.toArray();
 
-  if (limit > 0) {
-    books = books.limit(limit);
-  }
+      res.send(result)
+});
 
-  const result = await books.toArray();
+// Get single book
+app.get("/books/:id", async (req, res) => {
+  const { id } = req.params;
+  const result = await bookCollection.findOne({ _id: new ObjectId(id) });
 
   res.send(result);
 });
 
-// get single book
-app.get('/books/:id', async(req, res) => {
-  const {id} = req.params
-  const result = await bookCollection.findOne({_id: new ObjectId(id)})
-  res.send(result)
-})
+// Add a new borrow record
+app.post("/borrows", async (req, res) => {
+  
+  const borrowData = req.body;
+
+  // Find the book by ID
+  const book = await bookCollection.findOne({
+    _id: new ObjectId(borrowData.bookId),
+  });
+
+  
+  if (!book) {
+    return res.send({ message: "Book not found" });
+  }
+
+  // user already borrowed book
+  const alreadyBorrowed = await borrowsCollection.findOne({
+    bookId: borrowData.bookId,
+    userEmail: borrowData.userEmail,
+  });
+
+  if (alreadyBorrowed) {
+    return res.send({ message: "You Already Borrowed This Book" });
+  }
+
+  // Check available
+  if ((book.totalCopies ?? 0) < 1) {
+    return res.send({ message: "This Book is not Available" });
+  }
+
+
+  const result = await borrowsCollection.insertOne(borrowData);
+
+  // Decrease book
+  await bookCollection.updateOne(
+    { _id: book._id },
+    { $inc: { totalCopies: -1 } }
+  );
+
+  
+  res.send(result);
+});
+
+
+// Get all borrows
+app.get("/borrows", async (req, res) => {
+  const result = await borrowsCollection.find().sort({ _id: -1 }).toArray();
+  res.send(result);
+});
+
+
+// Return a book 
+app.delete("/borrows/:id", async (req, res) => {
+  const { id } = req.params;
+
+  const borrowRecord = await borrowsCollection.findOne({
+    _id: new ObjectId(id),
+  });
+
+  if (!borrowRecord) {
+    return res.send({ message: "Borrow record not found" });
+  }
+
+  const result = await borrowsCollection.deleteOne({
+    _id: new ObjectId(id),
+  });
+
+  if (borrowRecord.bookId) {
+    await bookCollection.updateOne(
+      { _id: new ObjectId(borrowRecord.bookId) },
+      { $inc: { totalCopies: 1 } }
+    );
+  }
+
+  res.send(result);
+});
+
 
 // start server
 app.listen(PORT, () => {
   console.log(`server is runnig at ${PORT}`);
-})
+});
