@@ -34,14 +34,14 @@ app.get("/", (req, res) => {
   res.send({ message: `Server is running fine!` });
 });
 
-// Add a new book
+// Add a new book api
 app.post("/books", async (req, res) => {
   const data = req.body;
   const result = await bookCollection.insertOne(data);
   res.send(result);
 });
 
-//Get All books and New arraivel 6 books
+//Get All books and New arraivel 6 books api
 app.get("/books", async (req, res) => {
   const limit = Number(req.query.limit);
   const shortedBooks = bookCollection.find().sort({ _id: -1 });
@@ -54,7 +54,7 @@ app.get("/books", async (req, res) => {
       res.send(result)
 });
 
-// Get single book
+// Get single book api
 app.get("/books/:id", async (req, res) => {
   const { id } = req.params;
   const result = await bookCollection.findOne({ _id: new ObjectId(id) });
@@ -62,7 +62,7 @@ app.get("/books/:id", async (req, res) => {
   res.send(result);
 });
 
-// Add a new borrow record
+// Add a new borrow api
 app.post("/borrows", async (req, res) => {
   
   const borrowData = req.body;
@@ -106,14 +106,14 @@ app.post("/borrows", async (req, res) => {
 });
 
 
-// Get all borrows
+// Get all borrows api
 app.get("/borrows", async (req, res) => {
   const result = await borrowsCollection.find().sort({ _id: -1 }).toArray();
   res.send(result);
 });
 
 
-// Return a book 
+// Return a book api
 app.delete("/borrows/:id", async (req, res) => {
   const { id } = req.params;
 
@@ -138,6 +138,20 @@ app.delete("/borrows/:id", async (req, res) => {
 
   res.send(result);
 });
+
+// update book api
+app.patch("/books/:id",async(req,res)=>{
+  const book = req.body
+  const { id } = req.params;
+
+  const result = await bookCollection.updateOne(
+    { _id: new ObjectId(id) },
+    {$set: book}
+  )
+  
+
+res.send(result)
+})
 
 
 // start server
