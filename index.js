@@ -2,6 +2,7 @@ import express from "express";
 import { MongoClient, ObjectId } from "mongodb";
 import cors from "cors";
 import "dotenv/config";
+import { createRemoteJWKSet, jwtVerify } from "jose";
 
 const app = express();
 const PORT = 8000;
@@ -29,6 +30,34 @@ const db = mongoClient.db("booknook");
 const bookCollection = db.collection("books");
 const borrowsCollection = db.collection("borrows");
 
+const verifyToken = async (req, res, next) => {
+  const authHeader = req.headers.authorization;
+
+  if (!authHeader) {
+    return res.status(401).send({ message: "Unauthorized" });
+  }
+
+  const token = authHeader.split(" ")[1];
+
+  if (!token) {
+    return res.status(401).send({ message: "Unauthorized" });
+  }
+
+  const JWKS = createRemoteJWKSet(
+    new URL("http://localhost:3000/api/auth/jwks"),
+  );
+  
+  
+  try {
+    const { payload } = await jwtVerify(token, JWKS);
+     next();
+  } catch (error) {
+    return res.status(500).send({message:"Server Error!"})
+  }
+
+ 
+};
+
 // test
 app.get("/", (req, res) => {
   res.send({ message: `Server is running fine!` });
@@ -46,16 +75,15 @@ app.get("/books", async (req, res) => {
   const limit = Number(req.query.limit);
   const shortedBooks = bookCollection.find().sort({ _id: -1 });
 
-  const result =
-    limit
-      ? await shortedBooks.limit(limit).toArray()
-      : await shortedBooks.toArray();
+  const result = limit
+    ? await shortedBooks.limit(limit).toArray()
+    : await shortedBooks.toArray();
 
-      res.send(result)
+  res.send(result);
 });
 
 // Get single book api
-app.get("/books/:id", async (req, res) => {
+app.get("/books/:id", verifyToken, async (req, res) => {
   const { id } = req.params;
   const result = await bookCollection.findOne({ _id: new ObjectId(id) });
 
@@ -64,18 +92,12 @@ app.get("/books/:id", async (req, res) => {
 
 // Add a new borrow api
 app.post("/borrows", async (req, res) => {
-  
   const borrowData = req.body;
 
   // Find the book by ID
   const book = await bookCollection.findOne({
     _id: new ObjectId(borrowData.bookId),
   });
-
-  
-  if (!book) {
-    return res.send({ message: "Book not found" });
-  }
 
   // user already borrowed book
   const alreadyBorrowed = await borrowsCollection.findOne({
@@ -92,26 +114,22 @@ app.post("/borrows", async (req, res) => {
     return res.send({ message: "This Book is not Available" });
   }
 
-
   const result = await borrowsCollection.insertOne(borrowData);
 
   // Decrease book
   await bookCollection.updateOne(
     { _id: book._id },
-    { $inc: { totalCopies: -1 } }
+    { $inc: { totalCopies: -1 } },
   );
 
-  
   res.send(result);
 });
-
 
 // Get all borrows api
 app.get("/borrows", async (req, res) => {
   const result = await borrowsCollection.find().sort({ _id: -1 }).toArray();
   res.send(result);
 });
-
 
 // Return a book api
 app.delete("/borrows/:id", async (req, res) => {
@@ -121,10 +139,6 @@ app.delete("/borrows/:id", async (req, res) => {
     _id: new ObjectId(id),
   });
 
-  if (!borrowRecord) {
-    return res.send({ message: "Borrow record not found" });
-  }
-
   const result = await borrowsCollection.deleteOne({
     _id: new ObjectId(id),
   });
@@ -132,7 +146,7 @@ app.delete("/borrows/:id", async (req, res) => {
   if (borrowRecord.bookId) {
     await bookCollection.updateOne(
       { _id: new ObjectId(borrowRecord.bookId) },
-      { $inc: { totalCopies: 1 } }
+      { $inc: { totalCopies: 1 } },
     );
   }
 
@@ -140,19 +154,28 @@ app.delete("/borrows/:id", async (req, res) => {
 });
 
 // update book api
-app.patch("/books/:id",async(req,res)=>{
-  const book = req.body
+app.patch("/books/:id", async (req, res) => {
+  const book = req.body;
   const { id } = req.params;
 
   const result = await bookCollection.updateOne(
     { _id: new ObjectId(id) },
-    {$set: book}
-  )
-  
+    { $set: book },
+  );
 
-res.send(result)
-})
+  res.send(result);
+});
 
+// Delete book api
+app.delete("/books/:id", async (req, res) => {
+  const { id } = req.params;
+
+  const result = await bookCollection.deleteOne({
+    _id: new ObjectId(id),
+  });
+
+  res.send(result);
+});
 
 // start server
 app.listen(PORT, () => {
