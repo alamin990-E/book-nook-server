@@ -21,6 +21,7 @@ export async function connectToMongoDB() {
     return client;
   } catch (err) {
     console.dir(err);
+    throw err;
   }
 }
 
@@ -50,12 +51,11 @@ const verifyToken = async (req, res, next) => {
   
   try {
     const { payload } = await jwtVerify(token, JWKS);
-     next();
+    req.user = payload;
+    next();
   } catch (error) {
-    return res.status(500).send({message:"Server Error!"})
+    return res.status(401).send({ message: "Unauthorized" });
   }
-
- 
 };
 
 // test
@@ -64,15 +64,18 @@ app.get("/", (req, res) => {
 });
 
 // Add a new book api
-app.post("/books", async (req, res) => {
+app.post("/books", verifyToken, async (req, res) => {
   const data = req.body;
+ data.addedbyEmail = req.user.email;
+
   const result = await bookCollection.insertOne(data);
   res.send(result);
 });
 
-//Get All books and New arraivel 6 books api
+//Get All books , New arraivel 6 books and My book api
 app.get("/books", async (req, res) => {
   const limit = Number(req.query.limit);
+  
   const shortedBooks = bookCollection.find().sort({ _id: -1 });
 
   const result = limit
@@ -91,8 +94,9 @@ app.get("/books/:id", verifyToken, async (req, res) => {
 });
 
 // Add a new borrow api
-app.post("/borrows", async (req, res) => {
+app.post("/borrows", verifyToken, async (req, res) => {
   const borrowData = req.body;
+  borrowData.addedbyEmail = req.user.email;
 
   // Find the book by ID
   const book = await bookCollection.findOne({
@@ -126,13 +130,15 @@ app.post("/borrows", async (req, res) => {
 });
 
 // Get all borrows api
-app.get("/borrows", async (req, res) => {
-  const result = await borrowsCollection.find().sort({ _id: -1 }).toArray();
+app.get("/borrows", verifyToken, async (req, res) => {
+   const email = req.user.email;
+
+  const result = await borrowsCollection.find({ userEmail: email }).sort({ _id: -1 }).toArray();
   res.send(result);
 });
 
 // Return a book api
-app.delete("/borrows/:id", async (req, res) => {
+app.delete("/borrows/:id", verifyToken, async (req, res) => {
   const { id } = req.params;
 
   const borrowRecord = await borrowsCollection.findOne({
@@ -154,7 +160,7 @@ app.delete("/borrows/:id", async (req, res) => {
 });
 
 // update book api
-app.patch("/books/:id", async (req, res) => {
+app.patch("/books/:id", verifyToken, async (req, res) => {
   const book = req.body;
   const { id } = req.params;
 
@@ -167,7 +173,7 @@ app.patch("/books/:id", async (req, res) => {
 });
 
 // Delete book api
-app.delete("/books/:id", async (req, res) => {
+app.delete("/books/:id", verifyToken, async (req, res) => {
   const { id } = req.params;
 
   const result = await bookCollection.deleteOne({
