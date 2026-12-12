@@ -45,7 +45,7 @@ const verifyToken = async (req, res, next) => {
   }
 
   const JWKS = createRemoteJWKSet(
-    new URL("http://localhost:3000/api/auth/jwks"),
+    new URL(`${process.env.CLIENT_URL}/api/auth/jwks`),
   );
   
   
@@ -187,3 +187,5 @@ app.delete("/books/:id", verifyToken, async (req, res) => {
 app.listen(PORT, () => {
   console.log(`server is runnig at ${PORT}`);
 });
+
+export default app
