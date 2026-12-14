@@ -47,7 +47,8 @@ const verifyToken = async (req, res, next) => {
   const JWKS = createRemoteJWKSet(
     new URL(`${process.env.CLIENT_URL}/api/auth/jwks`),
   );
-
+  
+  
   try {
     const { payload } = await jwtVerify(token, JWKS);
     req.user = payload;
@@ -64,170 +65,122 @@ app.get("/", (req, res) => {
 
 // Add a new book api
 app.post("/books", verifyToken, async (req, res) => {
-  try {
-    const data = req.body;
-    data.addedbyEmail = req.user.email;
+  const data = req.body;
+ data.addedbyEmail = req.user.email;
 
-    const result = await bookCollection.insertOne(data);
-    res.send(result);
-  } catch (error) {
-    res.send({ message: "Failed to add book" });
-  }
+  const result = await bookCollection.insertOne(data);
+  res.send(result);
 });
 
 //Get All books , New arraivel 6 books and My book api
 app.get("/books", async (req, res) => {
-  try {
-    const limit = Number(req.query.limit);
+  const limit = Number(req.query.limit);
+  
+  const shortedBooks = bookCollection.find().sort({ _id: -1 });
 
-    const shortedBooks = bookCollection.find().sort({ _id: -1 });
+  const result = limit
+    ? await shortedBooks.limit(limit).toArray()
+    : await shortedBooks.toArray();
 
-    const result = limit
-      ? await shortedBooks.limit(limit).toArray()
-      : await shortedBooks.toArray();
-
-    res.send(result);
-  } catch (error) {
-    res.send({ message: "Failed to fetch books" });
-  }
+  res.send(result);
 });
 
 // Get single book api
 app.get("/books/:id", verifyToken, async (req, res) => {
-  try {
-    const { id } = req.params;
+  const { id } = req.params;
+  const result = await bookCollection.findOne({ _id: new ObjectId(id) });
 
-    const result = await bookCollection.findOne({ _id: new ObjectId(id) });
-
-    if (!result) {
-      return res.send({ message: "Book not found" });
-    }
-
-    res.send(result);
-  } catch (error) {
-    res.send({ message: "Failed to fetch book" });
-  }
+  res.send(result);
 });
 
 // Add a new borrow api
 app.post("/borrows", verifyToken, async (req, res) => {
-  try {
-    const borrowData = req.body;
-    borrowData.addedbyEmail = req.user.email;
+  const borrowData = req.body;
+  borrowData.addedbyEmail = req.user.email;
 
-    // Find the book by ID
-    const book = await bookCollection.findOne({
-      _id: new ObjectId(borrowData.bookId),
-    });
+  // Find the book by ID
+  const book = await bookCollection.findOne({
+    _id: new ObjectId(borrowData.bookId),
+  });
 
-    if (!book) {
-      return res.send({ message: "Book not found" });
-    }
+  // user already borrowed book
+  const alreadyBorrowed = await borrowsCollection.findOne({
+    bookId: borrowData.bookId,
+    userEmail: borrowData.userEmail,
+  });
 
-    // user already borrowed book
-    const alreadyBorrowed = await borrowsCollection.findOne({
-      bookId: borrowData.bookId,
-      userEmail: borrowData.userEmail,
-    });
-
-    if (alreadyBorrowed) {
-      return res.send({ message: "You Already Borrowed This Book" });
-    }
-
-    // Check available
-    if ((book.totalCopies ?? 0) < 1) {
-      return res.send({ message: "This Book is not Available" });
-    }
-
-    const result = await borrowsCollection.insertOne(borrowData);
-
-    // Decrease book
-    await bookCollection.updateOne(
-      { _id: book._id },
-      { $inc: { totalCopies: -1 } },
-    );
-
-    res.send(result);
-  } catch (error) {
-    res.send({ message: "Failed to borrow book" });
+  if (alreadyBorrowed) {
+    return res.send({ message: "You Already Borrowed This Book" });
   }
+
+  // Check available
+  if ((book.totalCopies ?? 0) < 1) {
+    return res.send({ message: "This Book is not Available" });
+  }
+
+  const result = await borrowsCollection.insertOne(borrowData);
+
+  // Decrease book
+  await bookCollection.updateOne(
+    { _id: book._id },
+    { $inc: { totalCopies: -1 } },
+  );
+
+  res.send(result);
 });
 
 // Get all borrows api
 app.get("/borrows", verifyToken, async (req, res) => {
-  try {
-    const email = req.user.email;
+   const email = req.user.email;
 
-    const result = await borrowsCollection
-      .find({ userEmail: email })
-      .sort({ _id: -1 })
-      .toArray();
-    res.send(result);
-  } catch (error) {
-    res.send({ message: "Failed to fetch borrows" });
-  }
+  const result = await borrowsCollection.find({ userEmail: email }).sort({ _id: -1 }).toArray();
+  res.send(result);
 });
 
 // Return a book api
 app.delete("/borrows/:id", verifyToken, async (req, res) => {
-  try {
-    const { id } = req.params;
+  const { id } = req.params;
 
-    const borrowRecord = await borrowsCollection.findOne({
-      _id: new ObjectId(id),
-    });
+  const borrowRecord = await borrowsCollection.findOne({
+    _id: new ObjectId(id),
+  });
 
-    if (!borrowRecord) {
-      return res.send({ message: "Borrow record not found" });
-    }
+  const result = await borrowsCollection.deleteOne({
+    _id: new ObjectId(id),
+  });
 
-    const result = await borrowsCollection.deleteOne({
-      _id: new ObjectId(id),
-    });
-
-    if (borrowRecord.bookId) {
-      await bookCollection.updateOne(
-        { _id: new ObjectId(borrowRecord.bookId) },
-        { $inc: { totalCopies: 1 } },
-      );
-    }
-
-    res.send(result);
-  } catch (error) {
-    res.send({ message: "Failed to return book" });
+  if (borrowRecord.bookId) {
+    await bookCollection.updateOne(
+      { _id: new ObjectId(borrowRecord.bookId) },
+      { $inc: { totalCopies: 1 } },
+    );
   }
+
+  res.send(result);
 });
 
 // update book api
 app.patch("/books/:id", verifyToken, async (req, res) => {
-  try {
-    const book = req.body;
-    const { id } = req.params;
+  const book = req.body;
+  const { id } = req.params;
 
-    const result = await bookCollection.updateOne(
-      { _id: new ObjectId(id) },
-      { $set: book },
-    );
+  const result = await bookCollection.updateOne(
+    { _id: new ObjectId(id) },
+    { $set: book },
+  );
 
-    res.send(result);
-  } catch (error) {
-    res.send({ message: "Failed to update book" });
-  }
+  res.send(result);
 });
 
 // Delete book api
 app.delete("/books/:id", verifyToken, async (req, res) => {
-  try {
-    const { id } = req.params;
+  const { id } = req.params;
 
-    const result = await bookCollection.deleteOne({
-      _id: new ObjectId(id),
-    });
+  const result = await bookCollection.deleteOne({
+    _id: new ObjectId(id),
+  });
 
-    res.send(result);
-  } catch (error) {
-    res.send({ message: "Failed to delete book" });
-  }
+  res.send(result);
 });
 
 // start server
@@ -235,4 +188,4 @@ app.listen(PORT, () => {
   console.log(`server is runnig at ${PORT}`);
 });
 
-export default app;
+export default app
